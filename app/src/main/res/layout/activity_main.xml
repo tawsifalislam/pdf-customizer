@@ -1,0 +1,319 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="PDF Customizer — Pro"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Scanned books &amp; photos → straightened, cleaned, OCR'd, then EPUB / TXT / DOCX / searchable PDF / Markdown / HTML. Works offline on your phone; OCR keeps running in the background if you leave the app."
+            android:layout_marginTop="4dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="1. Upload — PDFs, images, or a camera photo"
+            android:textStyle="bold"
+            android:layout_marginTop="16dp" />
+        <Button
+            android:id="@+id/btnPick"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Pick PDF files (multiple)" />
+        <Button
+            android:id="@+id/btnPickImages"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Pick images (JPG / PNG / WebP)" />
+        <Button
+            android:id="@+id/btnCamera"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Scan with camera" />
+
+        <TextView
+            android:id="@+id/tvFiles"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="No files selected yet."
+            android:layout_marginTop="8dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="2. Language"
+            android:textStyle="bold"
+            android:layout_marginTop="16dp" />
+        <CheckBox
+            android:id="@+id/cbAutoLang"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Auto-detect language (recommended — checks the first page)"
+            android:checked="true" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Or tick ONLY the language(s) in this book (best accuracy):"
+            android:layout_marginTop="4dp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <CheckBox android:id="@+id/cbBen" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Bangla" android:checked="true" />
+            <CheckBox android:id="@+id/cbEng" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="English" android:checked="true" />
+            <CheckBox android:id="@+id/cbUrd" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Urdu" />
+            <CheckBox android:id="@+id/cbAra" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Arabic" />
+        </LinearLayout>
+        <Button
+            android:id="@+id/btnModelManager"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="OCR Model Manager (download the most accurate models)"
+            android:layout_marginTop="8dp" />
+        <!-- OCR engine: Tesseract (default, reads Bangla/English/Urdu/Arabic)
+             or PaddleOCR (faster on English, cannot read Bangla/Urdu/Arabic). -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="OCR engine"
+            android:textStyle="bold"
+            android:layout_marginTop="12dp" />
+        <RadioGroup
+            android:id="@+id/rgEngine"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <RadioButton
+                android:id="@+id/rbTesseract"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Tesseract — reads Bangla, English, Urdu, Arabic"
+                android:checked="true" />
+            <RadioButton
+                android:id="@+id/rbPaddle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="PaddleOCR — faster on English, cannot read Bangla / Urdu / Arabic" />
+        </RadioGroup>
+        <TextView
+            android:id="@+id/tvEngineNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Tesseract reads Bangla, English, Urdu and Arabic on-device."
+            android:textSize="13sp"
+            android:textColor="#666666" />
+        <CheckBox
+            android:id="@+id/cbOcr"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="OCR scanned pages (on-device)"
+            android:checked="true"
+            android:layout_marginTop="8dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="3. Straighten &amp; clean (before OCR)"
+            android:textStyle="bold"
+            android:layout_marginTop="16dp" />
+        <CheckBox
+            android:id="@+id/cbDeskew"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Straighten tilted pages + clean noise (text fully visible)"
+            android:checked="true"
+            android:layout_marginTop="4dp" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Pages are straightened (up to ~8° tilt), contrast is boosted so faint print turns dark, and dust/noise is removed — before OCR runs. The saved PDF is the straightened, cleaned, searchable version."
+            android:layout_marginStart="8dp" />
+        <CheckBox
+            android:id="@+id/cbAi"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Use AI correction (needs API key + internet)"
+            android:checked="false"
+            android:layout_marginTop="8dp" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="AI reads the page image + OCR text and corrects errors. Without an API key, or offline, the app uses offline OCR only and says so."
+            android:layout_marginStart="8dp" />
+        <Button
+            android:id="@+id/btnSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="AI API Settings (OpenAI / Gemini / Claude / Custom)"
+            android:layout_marginTop="8dp" />
+        <TextView
+            android:id="@+id/tvAiStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="AI correction is OFF — no API key set. Offline OCR only."
+            android:layout_marginTop="4dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="4. Crop — % to cut from each edge (0–40). Crop happens BEFORE OCR, so margins don't confuse the OCR."
+            android:textStyle="bold"
+            android:layout_marginTop="16dp" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Top %" />
+                <EditText android:id="@+id/etTop" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="numberDecimal" android:text="0" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="8dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bottom %" />
+                <EditText android:id="@+id/etBottom" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="numberDecimal" android:text="0" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="8dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Left %" />
+                <EditText android:id="@+id/etLeft" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="numberDecimal" android:text="0" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="8dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Right %" />
+                <EditText android:id="@+id/etRight" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="numberDecimal" android:text="0" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <CheckBox
+            android:id="@+id/cbWatermark"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Remove watermark"
+            android:checked="true"
+            android:layout_marginTop="12dp" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Removes watermark text / annotations / watermark images from the PDF, and light watermarks are also cleaned by OCR image cleaning. It cannot remove a watermark burned dark into a scanned page image."
+            android:layout_marginStart="8dp" />
+
+        <CheckBox
+            android:id="@+id/cbEpub"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Convert to EPUB (from corrected OCR text)"
+            android:checked="true"
+            android:layout_marginTop="8dp" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Bangla / English / Urdu / Arabic Unicode is kept. Urdu &amp; Arabic pages are right-to-left in the EPUB. OCR text is labelled “OCR — please check”; only the text you correct in Review goes into the EPUB as final."
+            android:layout_marginStart="8dp" />
+
+        <Button
+            android:id="@+id/btnFolder"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="5. Choose output folder (optional)"
+            android:layout_marginTop="16dp" />
+        <TextView
+            android:id="@+id/tvFolder"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Default: app files / PDFCustomizer"
+            android:layout_marginTop="4dp" />
+
+        <Button
+            android:id="@+id/btnProcess"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="6. Process All (straighten + clean + OCR)"
+            android:layout_marginTop="16dp" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Processing keeps running in the background if you leave the app — progress shows in the notification, with a Stop button."
+            android:layout_marginTop="4dp" />
+
+        <ProgressBar
+            android:id="@+id/progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100"
+            android:progress="0"
+            android:visibility="gone"
+            android:layout_marginTop="8dp" />
+
+        <TextView
+            android:id="@+id/tvStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:layout_marginTop="8dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Results"
+            android:textStyle="bold"
+            android:layout_marginTop="16dp" />
+        <TextView
+            android:id="@+id/tvResults"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="No results yet."
+            android:layout_marginTop="4dp" />
+
+        <Button
+            android:id="@+id/btnReview"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="7. Review &amp; fix OCR text (page by page)"
+            android:layout_marginTop="12dp"
+            android:enabled="false" />
+        <Button
+            android:id="@+id/btnExport"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="8. Export EPUB from reviewed text"
+            android:layout_marginTop="8dp"
+            android:enabled="false" />
+        <Button
+            android:id="@+id/btnExportAll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Export all formats (EPUB + TXT + DOCX + searchable PDF + Markdown + HTML)"
+            android:layout_marginTop="8dp"
+            android:enabled="false" />
+        <Button
+            android:id="@+id/btnShare"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Share last output"
+            android:layout_marginTop="8dp"
+            android:enabled="false" />
+        <Button
+            android:id="@+id/btnOpen"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Open last output"
+            android:layout_marginTop="8dp"
+            android:enabled="false" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Output names end with _straight_clean.pdf, _cropped, _clean or _ocr.epub. If a PDF is encrypted or corrupt, it is skipped with an error — the other files still finish. OCR takes a few seconds per page."
+            android:layout_marginTop="16dp"
+            android:layout_marginBottom="24dp" />
+    </LinearLayout>
+</ScrollView>
