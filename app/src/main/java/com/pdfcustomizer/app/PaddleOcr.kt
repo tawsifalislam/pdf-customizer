@@ -27,6 +27,12 @@ import kotlinx.coroutines.runBlocking
  * Otsu-binarised image that Tesseract gets would throw away faint
  * print. [MainActivity] builds that input with
  * [OcrEngine.deskewBitmap].
+ *
+ * WORD SPACES (v2.0.1): the mobile rec dictionary has no space
+ * character, so the raw model output joins all words. The vendored SDK
+ * rebuilds the spaces from the line image (`WordSpacer` in the
+ * ppocr-sdk module, fed by per-character CTC positions from
+ * `CTCDecoder`) — the text returned here is already spaced.
  */
 object PaddleOcr {
 

@@ -11,8 +11,8 @@ android {
         applicationId = "com.pdfcustomizer.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "2.0"
+        versionCode = 4
+        versionName = "2.0.1"
         ndk {
             // Most phones are arm64; keep armv7 for older phones.
             // Dropping x86/x86_64 halves the native-library size.

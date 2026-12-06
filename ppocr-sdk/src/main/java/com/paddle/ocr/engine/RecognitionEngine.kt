@@ -15,6 +15,7 @@
 package com.paddle.ocr.engine
 
 import com.paddle.ocr.postprocess.CTCDecoder
+import com.paddle.ocr.postprocess.WordSpacer
 import com.paddle.ocr.preprocess.RecPreprocessor
 import org.opencv.core.Mat
 
@@ -42,15 +43,25 @@ class RecognitionEngine(
         val (outputData, outputShape) = ortManager.runRecognition(preResult.tensorData, preResult.shape)
         val inferenceMs = System.currentTimeMillis() - infStart
 
-        // Postprocess (CTC decode)
+        // Postprocess (CTC decode + word spacing — the rec dictionary has
+        // no space character, so spaces are rebuilt from the crop image).
         val postStart = System.currentTimeMillis()
-        val decoded = CTCDecoder.decode(outputData, outputShape, characterList)
+        val decoded = CTCDecoder.decodeWithPositions(outputData, outputShape, characterList)
+        val timeSteps = outputShape[1].toInt()
+        val texts = decoded.mapIndexed { i, line ->
+            val spaced = if (i < crops.size) {
+                WordSpacer.spaceLine(crops[i], line, timeSteps)
+            } else {
+                line.text
+            }
+            Pair(spaced, line.confidence)
+        }
         val postprocessMs = System.currentTimeMillis() - postStart
 
         val inputShape = preResult.shape.map { it.toInt() }
         val timeMs = preprocessMs + inferenceMs + postprocessMs
         return RecognitionResult(
-            texts = decoded,
+            texts = texts,
             preprocessMs = preprocessMs,
             inferenceMs = inferenceMs,
             postprocessMs = postprocessMs,
