@@ -69,9 +69,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val takePicture = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (ok && cameraUri != null) {
-            val uri = cameraUri!!
-            val file = cameraFile!!
+        val uri = cameraUri
+        val file = cameraFile
+        if (ok && uri != null && file != null && file.exists()) {
             selected.add(uri)
             isImage.add(true)
             infos.add(PdfInfo(file.name, file.length(), 1))
@@ -101,6 +101,8 @@ class MainActivity : AppCompatActivity() {
         PdfProcessor.init(this)
         outputDir = OutputHelper.defaultDir(this)
         OcrStore.outputDir = outputDir
+        // Survive rotation / recreation: the chosen folder lives in OcrStore.
+        outputFolderUri = OcrStore.outputFolderUri
 
         tvFiles = findViewById(R.id.tvFiles)
         tvStatus = findViewById(R.id.tvStatus)
@@ -113,7 +115,12 @@ class MainActivity : AppCompatActivity() {
         btnExportAll = findViewById(R.id.btnExportAll)
         btnShare = findViewById(R.id.btnShare)
         btnOpen = findViewById(R.id.btnOpen)
-        tvFolder.text = "Default: ${outputDir.absolutePath}"
+        tvFolder.text = outputFolderUri?.let { uri ->
+            val name = try {
+                DocumentFile.fromTreeUri(this, uri)?.name
+            } catch (e: Exception) { null }
+            "Output folder: ${name ?: uri}"
+        } ?: "Default: ${outputDir.absolutePath}"
 
         findViewById<Button>(R.id.btnSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
@@ -182,22 +189,95 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun addPicked(uris: List<Uri>, image: Boolean) {
+        // Keep read access if the activity/process is recreated before
+        // processing starts (SAF grants are otherwise temporary).
         for (uri in uris) {
-            val name = displayName(uri)
-            val size = fileSize(uri)
-            selected.add(uri)
-            isImage.add(image)
             try {
-                if (image) {
-                    infos.add(PdfInfo(name, size, 1))
-                } else {
-                    infos.add(PdfProcessor.readInfo(this, uri, name, size))
-                }
-            } catch (e: Exception) {
-                infos.add(PdfInfo(name, size, -1))
-            }
+                contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (e: Exception) { /* provider may not offer persistable grants */ }
         }
-        showFiles()
+        tvStatus.text = "Reading file info…"
+        // Reading a PDF's page count parses the file with PDFBox — that
+        // must not run on the main thread (large books froze / ANR'd the UI).
+        Thread {
+            val picked = uris.map { uri ->
+                val name = displayName(uri)
+                val size = fileSize(uri)
+                val info = try {
+                    if (image) PdfInfo(name, size, 1)
+                    else PdfProcessor.readInfo(this, uri, name, size)
+                } catch (e: OutOfMemoryError) {
+                    PdfInfo(name, size, -1)
+                } catch (e: Exception) {
+                    PdfInfo(name, size, -1)
+                }
+                Triple(uri, image, info)
+            }
+            runOnUiThread {
+                for ((uri, img, info) in picked) {
+                    selected.add(uri)
+                    isImage.add(img)
+                    infos.add(info)
+                }
+                showFiles()
+            }
+        }.start()
+    }
+
+    /**
+     * Decode a picked/camera image at a bounded size (long side <= 2600 px,
+     * the same cap PDF pages are rendered at) and upright per its EXIF
+     * orientation. Decoding a full camera photo (e.g. 4000x3000 = ~48 MB
+     * as ARGB_8888, before the cleanup/Paddle copies) OOM-crashed
+     * low-RAM phones; sideways EXIF photos OCR'd as gibberish.
+     */
+    private fun decodeImageSampled(uri: Uri): Bitmap {
+        val maxSide = 2600
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw IllegalStateException("Could not read this image")
+        }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        var bmp = contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, opts)
+        } ?: throw IllegalStateException("Could not read this image")
+        val rotation = try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                when (android.media.ExifInterface(input).getAttributeInt(
+                    android.media.ExifInterface.TAG_ORIENTATION,
+                    android.media.ExifInterface.ORIENTATION_NORMAL
+                )) {
+                    android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+            } ?: 0f
+        } catch (e: Exception) { 0f }
+        if (rotation != 0f) {
+            val rotated = OcrEngine.rotateBitmap(bmp, rotation)
+            if (rotated !== bmp) { bmp.recycle(); bmp = rotated }
+        }
+        if (maxOf(bmp.width, bmp.height) > maxSide) {
+            val scale = maxSide.toFloat() / maxOf(bmp.width, bmp.height)
+            val scaled = Bitmap.createScaledBitmap(
+                bmp,
+                (bmp.width * scale).toInt().coerceAtLeast(1),
+                (bmp.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+            if (scaled !== bmp) { bmp.recycle(); bmp = scaled }
+        }
+        return bmp
     }
 
     private fun updateAiStatus() {
@@ -296,6 +376,8 @@ class MainActivity : AppCompatActivity() {
                     btnShare.isEnabled = true; btnOpen.isEnabled = true
                     Toast.makeText(this, "EPUB exported", Toast.LENGTH_LONG).show()
                 }
+            } catch (e: OutOfMemoryError) {
+                runOnUiThread { tvStatus.text = "EPUB export failed: out of memory — try exporting fewer pages." }
             } catch (e: Exception) {
                 runOnUiThread { tvStatus.text = "EPUB export failed: ${e.message}" }
             }
@@ -317,6 +399,8 @@ class MainActivity : AppCompatActivity() {
                     btnShare.isEnabled = true; btnOpen.isEnabled = true
                     Toast.makeText(this, "Exported ${outs.size} file(s)", Toast.LENGTH_LONG).show()
                 }
+            } catch (e: OutOfMemoryError) {
+                runOnUiThread { tvStatus.text = "Export failed: out of memory — try exporting fewer pages." }
             } catch (e: Exception) {
                 runOnUiThread { tvStatus.text = "Export failed: ${e.message}" }
             }
@@ -324,6 +408,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun processAll() {
+        if (ProcessState.running) {
+            Toast.makeText(this, "Processing is already running — wait for it or tap Stop in the notification.", Toast.LENGTH_LONG).show(); return
+        }
         if (selected.isEmpty()) {
             Toast.makeText(this, "Pick PDF files or images first.", Toast.LENGTH_LONG).show(); return
         }
@@ -347,6 +434,11 @@ class MainActivity : AppCompatActivity() {
         var aiCorrectedCount = 0
         var detectedLang: String? = null
         var straightenedPages = 0
+        // Snapshot the picks: the background thread must not see the lists
+        // change if the user picks more files while a run is in progress.
+        val filesSnapshot = selected.toList()
+        val imageSnapshot = isImage.toList()
+        val infosSnapshot = infos.toList()
         btnProcess.isEnabled = false
         progress.visibility = ProgressBar.VISIBLE
         progress.progress = 0
@@ -372,12 +464,15 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 runOnUiThread { tvStatus.text = "Could not set up OCR data: ${e.message}" }
             }
+            // Previous run's page images are no longer referenced
+            // (OcrStore.clear() above) — don't let them fill the cache.
+            try { File(cacheDir, "ocr_pages").deleteRecursively() } catch (e: Exception) { /* ignore */ }
             var done = 0
             var cancelled = false
-            outer@ for ((idx, uri) in selected.withIndex()) {
+            outer@ for ((idx, uri) in filesSnapshot.withIndex()) {
                 if (ProcessState.cancelRequested) { cancelled = true; break }
-                val info = infos.getOrNull(idx)
-                val image = isImage.getOrNull(idx) == true
+                val info = infosSnapshot.getOrNull(idx)
+                val image = imageSnapshot.getOrNull(idx) == true
                 val rawName = info?.name ?: displayName(uri)
                 val baseName = rawName
                     .removeSuffix(".pdf").removeSuffix(".PDF")
@@ -388,17 +483,21 @@ class MainActivity : AppCompatActivity() {
                 val bookTitle = baseName.ifBlank { "book${idx + 1}" }
                 ProcessState.currentBook = bookTitle
                 runOnUiThread {
-                    tvStatus.text = "Processing ${idx + 1}/${selected.size}: $bookTitle …"
-                    progress.progress = (idx * 100 / selected.size)
+                    tvStatus.text = "Processing ${idx + 1}/${filesSnapshot.size}: $bookTitle …"
+                    progress.progress = (idx * 100 / filesSnapshot.size)
                 }
                 try {
-                    // --- Step 0: get the pages as bitmaps. ---
-                    // PDF: crop + watermark removal (PDFBox), then render.
+                    // --- Step 0: prepare the source. ---
+                    // PDF: crop + watermark removal (PDFBox) to a temp file.
                     // Image: decode the file directly (1 page).
-                    val pageBitmaps = mutableListOf<Bitmap>()
+                    // Pages are rendered ONE AT A TIME in the loop below.
+                    // Rendering every page up front held ~19 MB per A4 page
+                    // in memory, so a book of 10+ pages OOM-crashed
+                    // low-RAM phones before OCR even started.
                     val embeddedByPage = mutableMapOf<Int, String>()
                     var totalPages = 1
                     var cleanedPdf: File? = null
+                    var imageBitmap: Bitmap? = null
                     if (!image) {
                         val tmpIn = File(cacheDir, "in_$idx.pdf")
                         contentResolver.openInputStream(uri)?.use { input ->
@@ -424,27 +523,35 @@ class MainActivity : AppCompatActivity() {
                         ParcelFileDescriptor.open(cleaned, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                             PdfRenderer(pfd).use { renderer ->
                                 totalPages = renderer.pageCount
-                                for (p in 0 until renderer.pageCount) {
-                                    renderer.openPage(p).use { page ->
-                                        val scale = OcrEngine.renderScale(page.width, page.height)
-                                        val bmp = Bitmap.createBitmap(
-                                            (page.width * scale).toInt().coerceAtLeast(1),
-                                            (page.height * scale).toInt().coerceAtLeast(1),
-                                            Bitmap.Config.ARGB_8888
-                                        )
-                                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                        pageBitmaps.add(bmp)
-                                    }
-                                }
                             }
                         }
                     } else {
-                        contentResolver.openInputStream(uri)?.use { input ->
-                            val bmp = BitmapFactory.decodeStream(input)
-                                ?: throw IllegalStateException("Could not read this image")
-                            pageBitmaps.add(bmp)
-                        }
+                        imageBitmap = decodeImageSampled(uri)
                         totalPages = 1
+                    }
+
+                    // Render (PDF) or return (image) exactly one page.
+                    // The caller owns the bitmap and recycles it.
+                    fun loadPageBitmap(p: Int): Bitmap {
+                        val img = imageBitmap
+                        if (img != null) return img
+                        val pdf = cleanedPdf
+                            ?: throw IllegalStateException("Cleaned PDF is missing")
+                        ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                            PdfRenderer(pfd).use { renderer ->
+                                renderer.openPage(p).use { page ->
+                                    val scale = OcrEngine.renderScale(page.width, page.height)
+                                    val bmp = Bitmap.createBitmap(
+                                        (page.width * scale).toInt().coerceAtLeast(1),
+                                        (page.height * scale).toInt().coerceAtLeast(1),
+                                        Bitmap.Config.ARGB_8888
+                                    )
+                                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                    return bmp
+                                }
+                            }
+                        }
+                        throw IllegalStateException("Could not render page ${p + 1}")
                     }
 
                     // --- Step 1 (per page): straighten + clean, then OCR. ---
@@ -452,18 +559,18 @@ class MainActivity : AppCompatActivity() {
                     val cleanImages = mutableListOf<File>()
                     val cleanTexts = mutableListOf<String>()
                     var langs = tickedLangs
-                    for (p in pageBitmaps.indices) {
+                    for (p in 0 until totalPages) {
                         if (ProcessState.cancelRequested) { cancelled = true; break@outer }
                         val pageNum = p + 1
-                        val status = "OCR ${idx + 1}/${selected.size}: $bookTitle — page $pageNum/$totalPages"
+                        val status = "OCR ${idx + 1}/${filesSnapshot.size}: $bookTitle — page $pageNum/$totalPages"
                         ProcessState.statusText = status
                         runOnUiThread {
                             tvStatus.text = status
-                            val overall = ((idx + (p + 1).toFloat() / totalPages) / selected.size * 100).toInt()
+                            val overall = ((idx + (p + 1).toFloat() / totalPages) / filesSnapshot.size * 100).toInt()
                             progress.progress = overall
                             ProcessState.progress = overall
                         }
-                        var bmp = pageBitmaps[p]
+                        var bmp = loadPageBitmap(p)
                         // Crop the bitmap too (PdfRenderer may ignore the PDF crop box).
                         if (!crop.isEmpty) {
                             val cropped = OcrEngine.cropBitmap(bmp, crop.top, crop.bottom, crop.left, crop.right)
@@ -483,26 +590,27 @@ class MainActivity : AppCompatActivity() {
                             cleanBmp = cleaned.bitmap
                             cleanNote = cleaned.note
                             if (cleaned.skewDegrees != 0f) straightenedPages++
-                            if (requestedEngine == OcrEngineKind.PADDLE) {
-                                paddleBmp = if (cleaned.skewDegrees != 0f) {
-                                    OcrEngine.rotateBitmap(bmp, cleaned.skewDegrees)
-                                } else {
-                                    bmp.copy(Bitmap.Config.ARGB_8888, false)
-                                }
+                            if (requestedEngine == OcrEngineKind.PADDLE && cleaned.skewDegrees != 0f) {
+                                paddleBmp = OcrEngine.rotateBitmap(bmp, cleaned.skewDegrees)
+                                bmp.recycle()
+                            } else {
+                                // No tilt: PaddleOCR reads the same bitmap
+                                // (recycled once, below) instead of a copy.
+                                if (requestedEngine == OcrEngineKind.PADDLE) paddleBmp = bmp
+                                if (paddleBmp !== bmp) bmp.recycle()
                             }
-                            bmp.recycle()
                         } else {
                             cleanBmp = bmp
-                            if (requestedEngine == OcrEngineKind.PADDLE) {
-                                paddleBmp = bmp.copy(Bitmap.Config.ARGB_8888, false)
-                            }
+                            // Shared with PaddleOCR, recycled once below.
+                            if (requestedEngine == OcrEngineKind.PADDLE) paddleBmp = bmp
                         }
                         // Save the cleaned page image (full size, for the
                         // straightened PDF) and a review-size copy.
-                        val cleanFile = File(ocrDir, "${bookTitle}_clean_p$pageNum.jpg")
+                        val safeBase = bookTitle.replace(Regex("[\\/:*?\"<>|]"), "_").ifBlank { "book" }
+                        val cleanFile = File(ocrDir, "${safeBase}_clean_p$pageNum.jpg")
                         FileOutputStream(cleanFile).use { cleanBmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
                         cleanImages.add(cleanFile)
-                        val reviewFile = File(ocrDir, "${bookTitle}_p$pageNum.jpg")
+                        val reviewFile = File(ocrDir, "${safeBase}_p$pageNum.jpg")
                         val reviewBmp = if (cleanBmp.width > 1200) {
                             Bitmap.createScaledBitmap(cleanBmp, 1200, (cleanBmp.height * 1200f / cleanBmp.width).toInt(), true)
                         } else cleanBmp
@@ -554,6 +662,9 @@ class MainActivity : AppCompatActivity() {
                                 if (r.note != null) pageNote = listOfNotNull(pageNote, r.note).joinToString(" • ")
                                 pageUncertain = r.uncertain
                                 Triple(r.text, r.confidence, engine.sourceLabel)
+                            } catch (e: OutOfMemoryError) {
+                                pageNote = listOfNotNull(pageNote, "OCR ran out of memory on this page — try a smaller scan").joinToString(" • ")
+                                Triple("", -2, engine.sourceLabel)
                             } catch (e: Exception) {
                                 pageNote = listOfNotNull(pageNote, "OCR failed: ${e.message}").joinToString(" • ")
                                 Triple("", -2, engine.sourceLabel)
@@ -564,7 +675,7 @@ class MainActivity : AppCompatActivity() {
                         cleanTexts.add(text)
                         var aiDone = false
                         if (aiEnabled && (source == OcrSources.TESSERACT || source == OcrSources.PADDLE) && text.isNotBlank()) {
-                            runOnUiThread { tvStatus.text = "AI correcting ${idx + 1}/${selected.size}: $bookTitle — page $pageNum/$totalPages" }
+                            runOnUiThread { tvStatus.text = "AI correcting ${idx + 1}/${filesSnapshot.size}: $bookTitle — page $pageNum/$totalPages" }
                             when (val r = AiClient.correctPage(reviewFile, text, aiSettings)) {
                                 is AiClient.AiResult.Ok -> {
                                     text = r.text
@@ -579,10 +690,7 @@ class MainActivity : AppCompatActivity() {
                             OcrPage(bookTitle, info?.name ?: bookTitle, pageNum, totalPages, text, conf, source, reviewFile, aiCorrected = aiDone, note = pageNote, langs = langs, uncertain = pageUncertain)
                         )
                         cleanBmp.recycle()
-                        paddleBmp?.recycle()
-                    }
-                    for (b in pageBitmaps) {
-                        try { b.recycle() } catch (e: Exception) { /* already recycled */ }
+                        if (paddleBmp !== cleanBmp) paddleBmp?.recycle()
                     }
 
                     // --- Step 2: save the straightened + cleaned PDF. ---
@@ -597,6 +705,7 @@ class MainActivity : AppCompatActivity() {
                                 FileInputStream(tmpPdf).use { it.copyTo(os) }
                             }
                             OcrStore.lastOutputs.add(outUri); OcrStore.lastOutputNames.add("${bookTitle}_straight_clean.pdf")
+                            tmpPdf.delete()
                         } catch (e: Exception) {
                             results.append("  ⚠ $bookTitle: straightened PDF could not be saved (${e.message}).\n")
                         }
@@ -621,11 +730,13 @@ class MainActivity : AppCompatActivity() {
                         results.append("  ⚠ ${emptyPages.size} page(s) had no readable text." +
                             (if (firstNote != null) " Reason: $firstNote" else " Open Review to see why.") + "\n")
                     }
+                } catch (e: OutOfMemoryError) {
+                    results.append("✗ $bookTitle: out of memory — try fewer pages or a smaller scan.\n")
                 } catch (e: Exception) {
                     results.append("✗ $bookTitle: ${e.message}\n")
                 }
                 done++
-                runOnUiThread { progress.progress = (done * 100 / selected.size) }
+                runOnUiThread { progress.progress = (done * 100 / filesSnapshot.size) }
             }
             val cancelledFinal = cancelled || ProcessState.cancelRequested
             runOnUiThread {

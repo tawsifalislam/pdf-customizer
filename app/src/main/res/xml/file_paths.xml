@@ -3,4 +3,5 @@
     <external-files-path name="pdfcustomizer" path="PDFCustomizer/" />
     <external-files-path name="root" path="." />
     <cache-path name="cache" path="." />
+    <files-path name="internal" path="." />
 </paths>

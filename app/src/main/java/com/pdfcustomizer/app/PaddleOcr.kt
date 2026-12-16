@@ -56,7 +56,23 @@ object PaddleOcr {
                     "OpenCV failed to load (opencv_java4) — PaddleOCR cannot run on this phone."
                 )
             }
-            ocr = runBlocking { PaddleOCR.create(context.applicationContext) }
+            // Detection input capped at 960 px on the long side (the
+            // standard PP-OCR det_limit_side_len). The SDK default ran
+            // detection at full page size (~2600 px): a ~57 MB float
+            // tensor plus several full-size native Mats and ONNX
+            // activations — an OOM/slow path on low-RAM phones.
+            // Recognition still crops lines from the full-size page,
+            // so recognised text quality is preserved.
+            ocr = runBlocking {
+                PaddleOCR.create(
+                    context.applicationContext,
+                    com.paddle.ocr.PaddleOCRConfig(
+                        detLimitSideLen = 960,
+                        detLimitType = "max",
+                        detMaxSideLimit = 1280
+                    )
+                )
+            }
         }
     }
 

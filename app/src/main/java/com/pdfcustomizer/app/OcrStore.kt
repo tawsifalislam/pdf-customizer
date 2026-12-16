@@ -43,5 +43,10 @@ object OcrStore {
 
     fun bookTitles(): List<String> = pages.map { it.bookTitle }.distinct()
 
-    fun clear() { pages.clear() }
+    fun clear() {
+        pages.clear()
+        // Stale outputs from a previous run must not stay shareable.
+        lastOutputs.clear()
+        lastOutputNames.clear()
+    }
 }

@@ -108,6 +108,9 @@ object ModelManager {
                 }
             }
             if (tmp.length() == 0L) throw IllegalStateException("Downloaded file is empty")
+            if (total > 0 && tmp.length() != total) {
+                throw IllegalStateException("Download incomplete (${tmp.length()} of $total bytes) — try again")
+            }
             if (!tmp.renameTo(dest)) throw IllegalStateException("Could not save ${dest.name}")
             onProgress(100)
         } catch (e: Exception) {
@@ -122,7 +125,15 @@ object ModelManager {
     fun activate(context: Context, lang: String, variant: String) {
         val src = modelFile(context, lang, variant)
         require(src.exists() && src.length() > 0) { "Model not downloaded yet" }
-        src.copyTo(activeFile(context, lang), overwrite = true)
+        // Copy via a temp file + rename, so an interrupted copy cannot
+        // leave a truncated model as the active one.
+        val dest = activeFile(context, lang)
+        val tmp = File(dest.parent, dest.name + ".tmp")
+        src.copyTo(tmp, overwrite = true)
+        if (!tmp.renameTo(dest)) {
+            tmp.delete()
+            throw IllegalStateException("Could not activate the $lang model")
+        }
     }
 
     fun delete(context: Context, lang: String, variant: String): Boolean =

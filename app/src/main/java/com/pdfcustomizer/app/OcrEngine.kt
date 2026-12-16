@@ -32,8 +32,13 @@ object OcrEngine {
         for (lang in langs) {
             val dest = File(tess, "$lang.traineddata")
             if (!dest.exists() || dest.length() == 0L) {
+                val tmp = File(tess, "$lang.traineddata.tmp")
                 context.assets.open("tessdata/$lang.traineddata").use { input ->
-                    FileOutputStream(dest).use { out -> input.copyTo(out) }
+                    FileOutputStream(tmp).use { out -> input.copyTo(out) }
+                }
+                if (!tmp.renameTo(dest)) {
+                    tmp.delete()
+                    throw IllegalStateException("Could not save OCR data for $lang")
                 }
             }
         }
@@ -174,17 +179,24 @@ object OcrEngine {
             hist[g]++
         }
         val thresh = otsu(hist, pixels.size)
-        val xs = ArrayList<Int>()
-        val ys = ArrayList<Int>()
+        var darkCount = 0
+        for (v in gray) if (v <= thresh) darkCount++
+        val xs = IntArray(darkCount)
+        val ys = IntArray(darkCount)
+        var idx = 0
         for (y in 0 until h) {
             for (x in 0 until w) {
                 if (gray[y * w + x] <= thresh) {
-                    xs.add(x)
-                    ys.add(y)
+                    xs[idx] = x
+                    ys[idx] = y
+                    idx++
                 }
             }
         }
-        small.recycle()
+        // createScaledBitmap returns the source itself when the size is
+        // unchanged (page width <= 800) — recycling it would recycle the
+        // caller's page and crash on its next use.
+        if (small !== src) small.recycle()
         if (xs.size < 200) return 0f
         val maxShift = (w * Math.sin(Math.toRadians(8.0))).toInt() + 2
         val rowSize = h + 2 * maxShift
@@ -286,10 +298,18 @@ object OcrEngine {
      */
     fun preprocess(src: Bitmap): Bitmap {
         var bmp = src
-        // Upscale small scans — Tesseract needs ~300 dpi.
+        // Upscale small scans — Tesseract needs ~300 dpi. Cap the long
+        // side too, so a tall narrow scan cannot explode in memory.
         if (bmp.width < 1600) {
-            val scale = 1600f / bmp.width
-            bmp = Bitmap.createScaledBitmap(bmp, 1600, (bmp.height * scale).toInt(), true)
+            val scale = min(1600f / bmp.width, 2600f / bmp.height)
+            if (scale > 1f) {
+                bmp = Bitmap.createScaledBitmap(
+                    bmp,
+                    (bmp.width * scale).toInt().coerceAtLeast(1),
+                    (bmp.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            }
         }
         val w = bmp.width
         val h = bmp.height
@@ -304,34 +324,36 @@ object OcrEngine {
             gray[i] = g
             hist[g]++
         }
-        val stretched = contrastStretch(gray, hist)
+        // In place, and binarise back into the pixels array: this used to
+        // hold four full-page IntArrays at once (~76 MB for an A4 page),
+        // which OOM-crashed low-RAM phones next to the page bitmaps.
+        contrastStretchInPlace(gray, hist)
         val hist2 = IntArray(256)
-        for (g in stretched) hist2[g]++
+        for (g in gray) hist2[g]++
         val thresh = otsu(hist2, pixels.size)
         // Binarise + remove isolated black specks (single black pixel with
         // no black neighbours is almost always dust / print noise).
-        val out = IntArray(pixels.size)
         for (y in 0 until h) {
             for (x in 0 until w) {
                 val i = y * w + x
-                if (stretched[i] > thresh) { out[i] = Color.WHITE; continue }
+                if (gray[i] > thresh) { pixels[i] = Color.WHITE; continue }
                 var neighbours = 0
                 for (dy in -1..1) for (dx in -1..1) {
                     if (dx == 0 && dy == 0) continue
                     val nx = x + dx; val ny = y + dy
-                    if (nx in 0 until w && ny in 0 until h && stretched[ny * w + nx] <= thresh) neighbours++
+                    if (nx in 0 until w && ny in 0 until h && gray[ny * w + nx] <= thresh) neighbours++
                 }
-                out[i] = if (neighbours == 0) Color.WHITE else Color.BLACK
+                pixels[i] = if (neighbours == 0) Color.WHITE else Color.BLACK
             }
         }
         val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        result.setPixels(out, 0, w, 0, 0, w, h)
+        result.setPixels(pixels, 0, w, 0, 0, w, h)
         if (bmp !== src) bmp.recycle()
         return result
     }
 
-    /** Map the 5th–95th percentile of grey values to 0–255. */
-    private fun contrastStretch(gray: IntArray, hist: IntArray): IntArray {
+    /** Map the 5th–95th percentile of grey values to 0–255, in place. */
+    private fun contrastStretchInPlace(gray: IntArray, hist: IntArray) {
         val total = gray.size
         var cum = 0
         var p5 = 0
@@ -348,13 +370,11 @@ object OcrEngine {
                 break
             }
         }
-        if (p95 - p5 < 30) return gray // already high contrast — nothing to stretch
-        val out = IntArray(gray.size)
+        if (p95 - p5 < 30) return // already high contrast — nothing to stretch
         val range = (p95 - p5).toFloat()
         for (i in gray.indices) {
-            out[i] = ((gray[i] - p5) * 255f / range).toInt().coerceIn(0, 255)
+            gray[i] = ((gray[i] - p5) * 255f / range).toInt().coerceIn(0, 255)
         }
-        return out
     }
 
     private fun otsu(hist: IntArray, total: Int): Int {

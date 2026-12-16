@@ -30,6 +30,9 @@ class ReviewActivity : AppCompatActivity() {
     /** Uncertain words per page index, so the check runs only once per page. */
     private val uncertainCache = mutableMapOf<Int, List<String>>()
 
+    /** Currently displayed page bitmap, recycled when replaced. */
+    private var pageBitmap: android.graphics.Bitmap? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_review)
@@ -92,6 +95,8 @@ class ReviewActivity : AppCompatActivity() {
                         tvStatus.text = "EPUB exported:\n" + outs.joinToString("\n") { it.first }
                         Toast.makeText(this, "EPUB exported — ${outs.size} file(s)", Toast.LENGTH_LONG).show()
                     }
+                } catch (e: OutOfMemoryError) {
+                    runOnUiThread { tvStatus.text = "Export failed: out of memory — try exporting fewer pages." }
                 } catch (e: Exception) {
                     runOnUiThread { tvStatus.text = "Export failed: ${e.message}" }
                 }
@@ -112,12 +117,21 @@ class ReviewActivity : AppCompatActivity() {
                         tvStatus.text = "All formats exported:\n" + outs.joinToString("\n") { it.first }
                         Toast.makeText(this, "Exported ${outs.size} file(s)", Toast.LENGTH_LONG).show()
                     }
+                } catch (e: OutOfMemoryError) {
+                    runOnUiThread { tvStatus.text = "Export failed: out of memory — try exporting fewer pages." }
                 } catch (e: Exception) {
                     runOnUiThread { tvStatus.text = "Export failed: ${e.message}" }
                 }
             }.start()
         }
         showPage()
+    }
+
+    override fun onDestroy() {
+        ivPage.setImageBitmap(null)
+        pageBitmap?.recycle()
+        pageBitmap = null
+        super.onDestroy()
     }
 
     private fun saveCurrent() {
@@ -140,6 +154,9 @@ class ReviewActivity : AppCompatActivity() {
         tvSource.text = conf
         val bmp = BitmapFactory.decodeFile(page.imageFile.absolutePath)
         ivPage.setImageBitmap(bmp)
+        val previous = pageBitmap
+        pageBitmap = bmp
+        if (previous != null && previous !== bmp) previous.recycle()
         etText.setText(page.text)
         tvStatus.text = when {
             page.text.isBlank() && page.note != null ->
@@ -160,6 +177,7 @@ class ReviewActivity : AppCompatActivity() {
             if (cached != null) {
                 showUncertain(cached)
             } else {
+                val pageIndex = index
                 Thread {
                     val words = try {
                         val b = BitmapFactory.decodeFile(page.imageFile.absolutePath)
@@ -172,8 +190,8 @@ class ReviewActivity : AppCompatActivity() {
                     } catch (e: Exception) {
                         emptyList()
                     }
-                    uncertainCache[index] = words
-                    runOnUiThread { if (index == OcrStore.pages.indexOf(page)) showUncertain(words) }
+                    uncertainCache[pageIndex] = words
+                    runOnUiThread { if (index == pageIndex) showUncertain(words) }
                 }.start()
             }
         }

@@ -12,6 +12,12 @@ data class EpubPage(val pageNumber: Int, val text: String, val source: String)
 object EpubBuilder {
 
     fun xmlEscape(s: String): String = s
+        // OCR text can contain control characters that are illegal in
+        // XML and would make the EPUB/DOCX unreadable.
+        .filter {
+            it == '\t' || it == '\n' || it == '\r' ||
+                (it.code >= 0x20 && it.code != 0xFFFE && it.code != 0xFFFF)
+        }
         .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")

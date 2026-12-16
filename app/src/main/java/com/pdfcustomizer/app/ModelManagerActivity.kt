@@ -85,14 +85,24 @@ class ModelManagerActivity : AppCompatActivity() {
                 }.start()
             }
             btnUse.setOnClickListener {
-                try {
-                    ModelManager.activate(this, m.lang, m.variant)
-                    tvStatus.text = "${m.label} (${m.variant}) is now the active model."
-                    Toast.makeText(this, "Now using ${m.label} (${m.variant})", Toast.LENGTH_LONG).show()
-                    refresh()
-                } catch (e: Exception) {
-                    tvStatus.text = "Could not activate: ${e.message}"
-                }
+                // Copying a best model is tens of MB — not on the main thread.
+                btnUse.isEnabled = false
+                tvStatus.text = "Activating ${m.label} (${m.variant})…"
+                Thread {
+                    try {
+                        ModelManager.activate(this, m.lang, m.variant)
+                        runOnUiThread {
+                            tvStatus.text = "${m.label} (${m.variant}) is now the active model."
+                            Toast.makeText(this, "Now using ${m.label} (${m.variant})", Toast.LENGTH_LONG).show()
+                            refresh()
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            tvStatus.text = "Could not activate: ${e.message}"
+                            btnUse.isEnabled = true
+                        }
+                    }
+                }.start()
             }
             btnDelete.setOnClickListener {
                 if (ModelManager.delete(this, m.lang, m.variant)) {

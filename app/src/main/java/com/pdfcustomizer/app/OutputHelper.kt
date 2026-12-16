@@ -11,9 +11,22 @@ import java.io.OutputStream
 
 object OutputHelper {
 
-    /** Default output folder inside the app's external files dir. */
-    fun defaultDir(context: Context): File =
-        File(context.getExternalFilesDir(null), "PDFCustomizer").apply { mkdirs() }
+    /**
+     * Default output folder inside the app's external files dir
+     * (app-specific storage — no storage permission needed on any
+     * Android version, including 10/11 scoped storage). Falls back to
+     * internal storage when external storage is unavailable;
+     * getExternalFilesDir can return null, and File(null, ...) silently
+     * produced a relative path that then failed to write/share.
+     */
+    fun defaultDir(context: Context): File {
+        val base = context.getExternalFilesDir(null) ?: context.filesDir
+        return File(base, "PDFCustomizer").apply { mkdirs() }
+    }
+
+    /** Strip path separators / illegal filename characters from a book title. */
+    private fun safeDisplayName(name: String): String =
+        name.replace(Regex("[\\/:*?\"<>|]"), "_").ifBlank { "output" }
 
     /**
      * Write [write] to a file called [displayName] in the chosen output
@@ -28,18 +41,20 @@ object OutputHelper {
         mime: String,
         write: (OutputStream) -> Unit
     ): Uri {
+        val safeName = safeDisplayName(displayName)
         if (folderUri != null) {
             val tree = DocumentFile.fromTreeUri(context, folderUri)
                 ?: throw IllegalStateException("Output folder is no longer available")
             // Replace an existing file with the same name.
-            tree.findFile(displayName)?.delete()
-            val file = tree.createFile(mime, displayName)
-                ?: throw IllegalStateException("Could not create $displayName in the output folder")
+            tree.findFile(safeName)?.delete()
+            val file = tree.createFile(mime, safeName)
+                ?: throw IllegalStateException("Could not create $safeName in the output folder")
             context.contentResolver.openOutputStream(file.uri)?.use { write(it) }
-                ?: throw IllegalStateException("Could not open $displayName for writing")
+                ?: throw IllegalStateException("Could not open $safeName for writing")
             return file.uri
         }
-        val f = File(dir, displayName)
+        dir.mkdirs()
+        val f = File(dir, safeName)
         FileOutputStream(f).use { write(it) }
         return FileProvider.getUriForFile(context, "com.pdfcustomizer.app.fileprovider", f)
     }

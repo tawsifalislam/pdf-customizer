@@ -44,8 +44,12 @@ class OcrForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // Only flag the cancel. Stopping the service here dropped
+            // foreground protection while the current page was still
+            // being processed, so Android could kill the process before
+            // the run wound down. The ticker stops the service once
+            // ProcessState.running goes false.
             ProcessState.cancelRequested = true
-            stopSelf()
             return START_NOT_STICKY
         }
         startForeground(NOTIF_ID, buildNotification())

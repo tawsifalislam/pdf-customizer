@@ -93,6 +93,10 @@ object Exporters {
         outFile: File
     ) {
         PdfProcessor.init(context)
+        // One embedded font per script for the whole document. Loading a
+        // fresh PDType0Font for every page embedded a copy per page
+        // (bloated file, repeated font parsing on a low-RAM phone).
+        val fontCache = mutableMapOf<String, PDFont?>()
         PDDocument().use { doc ->
             for (i in images.indices) {
                 val bytes = images[i].readBytes()
@@ -106,7 +110,7 @@ object Exporters {
                     val text = texts.getOrNull(i) ?: ""
                     if (text.isNotBlank()) {
                         try {
-                            addInvisibleText(doc, cs, text, w, h)
+                            addInvisibleText(doc, cs, text, w, h, fontCache)
                         } catch (e: Exception) {
                             // Image-only page; keep going.
                         }
@@ -117,8 +121,11 @@ object Exporters {
         }
     }
 
-    private fun addInvisibleText(doc: PDDocument, cs: PDPageContentStream, text: String, w: Float, h: Float) {
-        val font = fontFor(doc, text) ?: return
+    private fun addInvisibleText(
+        doc: PDDocument, cs: PDPageContentStream, text: String, w: Float, h: Float,
+        fontCache: MutableMap<String, PDFont?>
+    ) {
+        val font = fontFor(doc, text, fontCache) ?: return
         val fontSize = (h / 60f).coerceIn(10f, 60f)
         val lineHeight = fontSize * 1.3f
         val maxWidth = w - 40f
@@ -177,9 +184,21 @@ object Exporters {
      * fonts (Noto / Roboto) so Bengali and Arabic pages can be searchable
      * too; falls back to Helvetica for Latin-only text.
      */
-    private fun fontFor(doc: PDDocument, text: String): PDFont? {
+    private fun fontFor(doc: PDDocument, text: String, cache: MutableMap<String, PDFont?>): PDFont? {
         val hasBen = text.any { it.code in 0x0980..0x09FF }
         val hasAra = text.any { it.code in 0x0600..0x06FF }
+        val key = when {
+            hasBen -> "ben"
+            hasAra -> "ara"
+            else -> "latin"
+        }
+        if (cache.containsKey(key)) return cache[key]
+        val font = loadFont(doc, hasBen, hasAra)
+        cache[key] = font
+        return font
+    }
+
+    private fun loadFont(doc: PDDocument, hasBen: Boolean, hasAra: Boolean): PDFont? {
         val candidates = when {
             hasBen -> listOf(
                 "/system/fonts/NotoSansBengali-Regular.ttf",

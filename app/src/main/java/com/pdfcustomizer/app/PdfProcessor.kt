@@ -33,7 +33,9 @@ object PdfProcessor {
 
     /** Read name / size / page count without keeping the document open. */
     fun readInfo(context: Context, uri: Uri, name: String, size: Long): PdfInfo {
-        context.contentResolver.openInputStream(uri).use { input ->
+        val stream = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Could not open this PDF")
+        stream.use { input ->
             PDDocument.load(input).use { doc ->
                 return PdfInfo(name, size, doc.numberOfPages)
             }

@@ -177,13 +177,18 @@ object DBPostProcessor {
                 points.map { Point((it.x - xmin).toInt().toDouble(), (it.y - ymin).toInt().toDouble()) }
             )
         }
-        Imgproc.fillPoly(mask, mutableListOf(pts), Scalar(1.0))
-
-        val roi = probMap.submat(ymin, ymax + 1, xmin, xmax + 1)
-        val mean = Core.mean(roi, mask)
-        roi.release()
-        mask.release()
-        pts.release()
-        return mean.`val`[0].toFloat()
+        try {
+            Imgproc.fillPoly(mask, mutableListOf(pts), Scalar(1.0))
+            val roi = probMap.submat(ymin, ymax + 1, xmin, xmax + 1)
+            try {
+                return Core.mean(roi, mask).`val`[0].toFloat()
+            } finally {
+                roi.release()
+            }
+        } finally {
+            // Release the native Mats on exception paths too.
+            mask.release()
+            pts.release()
+        }
     }
 }

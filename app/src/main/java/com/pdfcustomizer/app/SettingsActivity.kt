@@ -20,7 +20,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var etModel: EditText
     private lateinit var tvResult: TextView
     private var current: AiSettings.Settings = AiSettings.Settings()
-    private var userTouchedProvider = false
+    private var spinnerSetupCallbackPending = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,7 +42,9 @@ class SettingsActivity : AppCompatActivity() {
 
         spProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>, view: View?, pos: Int, id: Long) {
-                if (!userTouchedProvider) { userTouchedProvider = true; return }
+                // The first callback is the setup selection, not the user;
+                // ignoring it keeps a saved custom base URL / model intact.
+                if (spinnerSetupCallbackPending) { spinnerSetupCallbackPending = false; return }
                 // Fill in that provider's defaults; the user can still edit them.
                 val p = AiSettings.Provider.values()[pos]
                 etBaseUrl.setText(AiSettings.ProviderDefaults.baseUrl(p))
@@ -50,8 +52,6 @@ class SettingsActivity : AppCompatActivity() {
             }
             override fun onNothingSelected(parent: AdapterView<*>) {}
         }
-        // The first onItemSelected call happens on setup; treat later ones as user changes.
-        spProvider.post { userTouchedProvider = false }
 
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             val s = readSettings()
@@ -81,7 +81,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun readSettings(): AiSettings.Settings {
-        val provider = AiSettings.Provider.values()[spProvider.selectedItemPosition]
+        val provider = AiSettings.Provider.values()[spProvider.selectedItemPosition.coerceAtLeast(0)]
         return AiSettings.Settings(
             provider = provider,
             baseUrl = etBaseUrl.text.toString().trim().trimEnd('/'),

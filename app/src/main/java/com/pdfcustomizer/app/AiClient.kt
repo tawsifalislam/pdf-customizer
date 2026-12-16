@@ -217,12 +217,15 @@ object AiClient {
             setRequestProperty("Content-Type", "application/json")
             for ((k, v) in headers) setRequestProperty(k, v)
         }
-        conn.outputStream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val body = stream?.bufferedReader(Charsets.UTF_8)?.readText() ?: ""
-        conn.disconnect()
-        return code to body
+        try {
+            conn.outputStream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            return code to body
+        } finally {
+            conn.disconnect()
+        }
     }
 
     private fun httpGet(urlStr: String, auth: String?, extra: Map<String, String>?): Pair<Int, String> {
@@ -233,10 +236,13 @@ object AiClient {
             if (auth != null) setRequestProperty("Authorization", auth)
             extra?.forEach { (k, v) -> setRequestProperty(k, v) }
         }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val body = stream?.bufferedReader(Charsets.UTF_8)?.readText() ?: ""
-        conn.disconnect()
-        return code to body
+        try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            return code to body
+        } finally {
+            conn.disconnect()
+        }
     }
 }
