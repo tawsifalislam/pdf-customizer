@@ -17,6 +17,8 @@ jobs:
         run: |
           sed -i -E 's/abiFilters.*$/abiFilters += listOf("x86_64")/' app/build.gradle.kts || true
           grep -n abiFilters app/build.gradle.kts || echo "no abiFilters line"
+      - name: Make gradlew executable
+        run: chmod +x gradlew
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace
       - name: Enable KVM
